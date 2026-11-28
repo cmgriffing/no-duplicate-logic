@@ -68,6 +68,11 @@ tester.run("duplicate-logic/no-duplicate-logic", noDuplicateLogicRule, {
     { code: "const a = x => externalA(x); const b = y => externalB(y);", options: short },
     { code: "const a = x => x?.value; const b = y => y.value;", options: short },
     { code: "const a = x => /a/g.test(x); const b = y => /a/i.test(y);", options: short },
+    {
+      name: "non-finite numbers stay distinct from null",
+      code: "const a = () => 1e999; const b = () => null;",
+      options: short,
+    },
     { name: "whole-function mode", code: partial },
     {
       name: "block comparisons preserve references across statements",
@@ -120,6 +125,12 @@ function second(y: SomeType) {
     {
       name: "recursive function names",
       code: "function a(x) { return x && a(x - 1); } function b(y) { return y && b(y - 1); }",
+      options: short,
+      errors: [error],
+    },
+    {
+      name: "bigint literals can be fingerprinted",
+      code: "const a = () => 9007199254740993n; const b = () => 9007199254740993n;",
       options: short,
       errors: [error],
     },

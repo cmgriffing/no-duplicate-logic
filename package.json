@@ -9,17 +9,20 @@
   "packageManager": "pnpm@12.23.0",
   "license": "MIT",
   "scripts": {
+    "lint": "oxlint .",
     "lint:duplicates": "node skills/duplicate-logic/assets/lint-duplicates.mjs",
     "test": "node test/no-duplicate-logic.test.ts && node --test test/cross-file.test.mjs",
     "typecheck": "tsc --noEmit",
     "check": "pnpm test && pnpm typecheck"
   },
   "dependencies": {
-    "@oxlint/plugins": "1.78.0"
+    "@oxlint/plugins": "1.95.0"
   },
   "devDependencies": {
+    "@cloudflare/oxlint-config": "0.2.0",
     "@types/node": "26.2.0",
-    "oxlint": "1.78.0",
+    "oxlint": "1.95.0",
+    "tsrs": "7.1.0-beta.tsrs5",
     "typescript": "7.0.2"
   }
 }

@@ -11,7 +11,7 @@ node /path/to/this-repo/skills/duplicate-logic/scripts/install.mjs
 node tools/duplicate-logic/lint-duplicates.mjs src
 ~~~
 
-Use Node 22.18+ on the Node 22 release line, or Node 24+. Install a matching pair of `oxlint` and `@oxlint/plugins`. This starter is tested against version 1.78.0 of both packages.
+Use Node 22.18+ on the Node 22 release line, or Node 24+. Install a matching pair of `oxlint` and `@oxlint/plugins`. The scanner has been tested with both packages pinned to 1.78.0 and with both pinned to 1.95.0.
 
 ~~~sh
 node tools/duplicate-logic/lint-duplicates.mjs --help
@@ -31,8 +31,11 @@ The vendored `index.ts` also exposes `duplicate-logic/no-duplicate-logic` as an 
 ~~~sh
 pnpm install
 pnpm check
+pnpm lint
 pnpm lint:duplicates test/fixtures
 ~~~
+
+`pnpm lint` runs the Cloudflare Oxlint preset for this repository. `pnpm lint:duplicates` runs the cross-file scanner with its dedicated configuration.
 
 ## Provenance
 
