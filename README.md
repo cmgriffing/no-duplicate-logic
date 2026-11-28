@@ -4,11 +4,12 @@ Find matching JavaScript and TypeScript function implementations across files. C
 
 ## Install and run
 
-Once the skill is on the repository's default branch, install it with `npx skills add cmgriffing/no-duplicate-logic --skill duplicate-logic`. From a local checkout, run the skill's installer directly from your project root.
+Once the skill is on the repository's default branch, add it with `npx skills add cmgriffing/no-duplicate-logic --skill install-no-duplicate-logic`. Invoke `install-no-duplicate-logic` in the target project to vendor the scanner, add `lint:duplicates` to `package.json`, and register the same-file rule in Oxlint.
+
+For a manual install from a local checkout, run the copy helper from your project root, then merge the package script and Oxlint settings in the [skill instructions](skills/install-no-duplicate-logic/SKILL.md).
 
 ~~~sh
-node /path/to/this-repo/skills/duplicate-logic/scripts/install.mjs
-node tools/duplicate-logic/lint-duplicates.mjs src
+node /path/to/this-repo/skills/install-no-duplicate-logic/scripts/install.mjs
 ~~~
 
 Use Node 22.18+ on the Node 22 release line, or Node 24+. Install a matching pair of `oxlint` and `@oxlint/plugins`. The scanner has been tested with both packages pinned to 1.78.0 and with both pinned to 1.95.0.
@@ -24,7 +25,7 @@ Findings are advisory by default. Use `--deny-warnings` to fail CI when a group 
 
 Review matches before refactoring. Functions that refer to imports or globals with the same name may behave differently if those names resolve to different values.
 
-The vendored `index.ts` also exposes `duplicate-logic/no-duplicate-logic` as an optional Oxlint plugin rule for same-file diagnostics. Set `includeBlocks` on that rule to compare sequences of statements within a file.
+The vendored `index.ts` exposes `duplicate-logic/no-duplicate-logic` for same-file diagnostics. Set `includeBlocks` on that rule to compare sequences of statements within a file.
 
 ## Develop
 
