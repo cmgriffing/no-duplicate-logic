@@ -10,7 +10,7 @@
   "license": "MIT",
   "scripts": {
     "lint": "oxlint .",
-    "lint:duplicates": "node skills/duplicate-logic/assets/lint-duplicates.mjs",
+    "lint:duplicates": "node skills/install-no-duplicate-logic/assets/lint-duplicates.mjs",
     "test": "node test/no-duplicate-logic.test.ts && node --test test/cross-file.test.mjs",
     "typecheck": "tsc --noEmit",
     "check": "pnpm test && pnpm typecheck"

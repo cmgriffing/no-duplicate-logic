@@ -7,8 +7,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const runner = fileURLToPath(new URL("../skills/duplicate-logic/assets/lint-duplicates.mjs", import.meta.url));
-const installer = fileURLToPath(new URL("../skills/duplicate-logic/scripts/install.mjs", import.meta.url));
+const runner = fileURLToPath(new URL("../skills/install-no-duplicate-logic/assets/lint-duplicates.mjs", import.meta.url));
+const installer = fileURLToPath(new URL("../skills/install-no-duplicate-logic/scripts/install.mjs", import.meta.url));
 const first = "test/fixtures/first.ts";
 const second = "test/fixtures/second.ts";
 

@@ -1,6 +1,6 @@
 import { RuleTester } from "oxlint/plugins-dev";
 
-import { noDuplicateLogicRule } from "../skills/duplicate-logic/assets/rules/no-duplicate-logic.ts";
+import { noDuplicateLogicRule } from "../skills/install-no-duplicate-logic/assets/rules/no-duplicate-logic.ts";
 
 const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
 const short = [{ minLines: 1, minTokens: 1 }];
