@@ -25,7 +25,33 @@ Findings are advisory by default. Use `--deny-warnings` to fail CI when a group 
 
 Review matches before refactoring. Functions that refer to imports or globals with the same name may behave differently if those names resolve to different values.
 
-The vendored `index.ts` exposes `duplicate-logic/no-duplicate-logic` for same-file diagnostics. Set `includeBlocks` on that rule to compare sequences of statements within a file.
+## Same-file rule options
+
+`duplicate-logic/no-duplicate-logic` checks for matching function implementations within each file. To customize the rule after registering the plugin, put an options object after the severity in your Oxlint config's `rules` entry.
+
+~~~json
+{
+  "rules": {
+    "duplicate-logic/no-duplicate-logic": ["warn", {
+      "minLines": 3,
+      "minTokens": 12,
+      "minOccurrences": 3,
+      "includeBlocks": true
+    }]
+  }
+}
+~~~
+
+All options are optional. A severity alone, such as `"warn"`, uses all defaults.
+
+| Option | Default | Accepted values | Effect |
+| --- | --- | --- | --- |
+| `minLines` | `5` | Safe integer ≥ `1` | Minimum number of lines containing tokens in each function body or statement sequence. |
+| `minTokens` | `20` | Safe integer ≥ `1` | Minimum number of tokens in each function body or statement sequence. |
+| `minOccurrences` | `2` | Safe integer ≥ `2` | Minimum number of non-overlapping matches in one file, including the first occurrence. |
+| `includeBlocks` | `false` | `true` or `false` | Also check repeated sequences of consecutive statements, including sequences in different functions in the same file. |
+
+Blank lines and comments do not count toward the size thresholds. For whole functions, the outer body braces are excluded from both counts.
 
 ## Develop
 
