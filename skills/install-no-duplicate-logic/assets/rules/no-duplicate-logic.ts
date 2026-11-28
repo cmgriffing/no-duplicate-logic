@@ -1,10 +1,10 @@
 // Adapted from dmmulroy/anti-slop at a216219cbc7e3ae26081843b4e97cd8f1320e5ae. See ../LICENSE.
 import { defineRule } from "@oxlint/plugins";
 import type { Context, ESTree, SourceCode, Variable } from "@oxlint/plugins";
+import { canonicalFingerprint, findDuplicateGroups, sourceOrder } from "../matching.ts";
+import type { CandidateFile, DuplicateOptions, Fingerprint, Occurrence, StatementCandidate } from "../matching.ts";
 
-const defaultOptions = { minLines: 5, minTokens: 20, minOccurrences: 2, includeBlocks: false };
-
-type DuplicateOptions = typeof defaultOptions;
+const defaultOptions = { minLines: 5, minTokens: 20, minOccurrences: 2, includeBlocks: false } satisfies DuplicateOptions;
 
 type RuleOption = Context["options"][number] | undefined;
 
@@ -31,49 +31,8 @@ function minimum(value: RuleOption, lower: number, fallback: number): number {
   return isSafeInteger(value) && value >= lower ? value : fallback;
 }
 
-type Span = Pick<ESTree.Span, "start" | "end">;
-
-interface Occurrence extends Span {
-  kind: "function" | "block";
-  name?: string;
-}
-
-interface FunctionCandidate extends Span {
-  fingerprint: string;
-  name?: string;
-}
-
-interface StatementCandidate extends Span {
-  firstLine: number;
-  lastLine: number;
-  lines: number;
-  tokens: number;
-  fingerprint: Fingerprint;
-}
-
-interface Fingerprint {
-  parts: Array<{ prefix: string; binding: Variable }>;
-  tail: string;
-}
-
-function canonicalFingerprint(value: Fingerprint, bindings = new Map<Variable, number>()): string {
-  let fingerprint = "";
-
-  for (const { prefix, binding } of value.parts) {
-    let id = bindings.get(binding);
-
-    if (id === undefined) {
-      id = bindings.size;
-      bindings.set(binding, id);
-    }
-
-    fingerprint += `${prefix}#${id};`;
-  }
-
-  return fingerprint + value.tail;
-}
-
 type RuntimeFunction = ESTree.Function | ESTree.ArrowFunctionExpression;
+type StatementOwner = ESTree.Program | ESTree.BlockStatement | ESTree.StaticBlock | ESTree.SwitchCase;
 
 const ignoredFields = new Set([
   "start", "end", "range", "loc", "parent", "typeAnnotation", "typeParameters", "returnType",
@@ -153,6 +112,19 @@ function blockOwner(node: ESTree.Node): ESTree.Node {
 export function createCandidateCollector(source: SourceCode, options: DuplicateOptions) {
   let bindings: Map<ESTree.Node, Variable> | undefined;
   const bindingFor = (node: ESTree.Node) => (bindings ??= bindingIndex(source)).get(node);
+  // File-local IDs survive serialization. The matcher renumbers them per occurrence.
+  const bindingIds = new Map<Variable, number>();
+
+  function bindingId(binding: Variable): number {
+    const existing = bindingIds.get(binding);
+    if (existing !== undefined) {
+      return existing;
+    }
+
+    const id = bindingIds.size;
+    bindingIds.set(binding, id);
+    return id;
+  }
 
   function fingerprintOf(root: ESTree.Node, owner: ESTree.Node, rootFunction?: RuntimeFunction): Fingerprint {
     const self = rootFunction?.id ? bindingFor(rootFunction.id) : undefined;
@@ -172,7 +144,7 @@ export function createCandidateCollector(source: SourceCode, options: DuplicateO
           binding.scope.type !== "global" && binding.scope.type !== "module" &&
           isWithin(binding.scope.block, owner)
         ) {
-          parts.push({ prefix: text, binding });
+          parts.push({ prefix: text, binding: bindingId(binding) });
           text = "";
         } else {
           text += JSON.stringify(["name", node.name]);
@@ -262,6 +234,10 @@ export function createCandidateCollector(source: SourceCode, options: DuplicateO
     return { lines, tokens: end - start, firstLine, lastLine };
   }
 
+  function positionedSpan({ start, end }: ESTree.Node) {
+    return { start, end, ...source.getLocFromIndex(start) };
+  }
+
   return {
     functionCandidate(node: RuntimeFunction) {
       if (node.body === null || typeOnly(node)) return;
@@ -274,16 +250,20 @@ export function createCandidateCollector(source: SourceCode, options: DuplicateO
         : parent.type === "Property" && (parent.method || parent.kind !== "init") ? [parent.kind] : [];
 
       return {
-        start: node.start,
-        end: node.end,
+        ...positionedSpan(node),
         name: functionName(node),
         fingerprint: JSON.stringify(method) + canonicalFingerprint(fingerprintOf(node, node, node)),
       };
     },
-    statementLists(owner: ESTree.Node, nodes: readonly ESTree.Node[]) {
-      const lists: StatementCandidate[][] = [];
+    statementLists(owner: StatementOwner) {
+      if (!options.includeBlocks) {
+        return [];
+      }
+
+      const nodes = owner.type === "SwitchCase" ? owner.consequent : owner.body;
+      const lists: Array<Array<StatementCandidate>> = [];
       const enclosing = blockOwner(owner);
-      let list: StatementCandidate[] = [];
+      let list: Array<StatementCandidate> = [];
 
       for (const node of nodes) {
         if (
@@ -297,8 +277,7 @@ export function createCandidateCollector(source: SourceCode, options: DuplicateO
         }
 
         list.push({
-          start: node.start,
-          end: node.end,
+          ...positionedSpan(node),
           ...measure(node),
           fingerprint: fingerprintOf(node, enclosing),
         });
@@ -324,164 +303,12 @@ export function createCandidateCollector(source: SourceCode, options: DuplicateO
   };
 }
 
-type Group = Occurrence[];
-
 type Finding = { first: Occurrence; repeated: Occurrence };
 
-function sourceOrder(a: Occurrence, b: Occurrence): number {
-  return a.start - b.start || b.end - a.end;
-}
-
-/** Earliest finish leaves room for the largest number of distinct occurrences. */
-function distinctOccurrences(matches: Group, minimum: number): Group {
-  if (matches.length < minimum) return [];
-  let end = 0;
-
-  const distinct = matches.sort((a, b) => a.end - b.end || a.start - b.start).filter(match => {
-    if (match.start < end) return false;
-    end = match.end;
-
-    return true;
-  });
-
-  return distinct.length >= minimum ? distinct.sort(sourceOrder) : [];
-}
-
-function addToGroup<K, V>(groups: Map<K, V[]>, key: K, value: V) {
-  const group = groups.get(key);
-
-  if (group === undefined) groups.set(key, [value]);
-  else group.push(value);
-}
-
-function matchingFunctions(functions: FunctionCandidate[], minimum: number): Group[] {
-  // Map indexes the fingerprint and checks exact string equality on hash collisions.
-  const groups = new Map<string, Group>();
-
-  for (const { fingerprint, ...candidate } of functions) {
-    addToGroup(groups, fingerprint, { ...candidate, kind: "function" });
-  }
-
-  const matches: Array<Group> = [];
-
-  for (const group of groups.values()) {
-    const distinct = distinctOccurrences(group, minimum);
-
-    if (distinct.length > 0) {
-      matches.push(distinct);
-    }
-  }
-
-  return matches;
-}
-
-interface BlockStart {
-  statements: StatementCandidate[];
-  index: number;
-  bindings: Map<Variable, number>;
-  lines: number;
-  tokens: number;
-}
-
-function matchingBlocks(blocks: StatementCandidate[][], options: DuplicateOptions): Group[] {
-  const starts: BlockStart[] = [];
-
-  for (const statements of blocks) {
-    for (let index = 0; index < statements.length; index++) {
-      starts.push({ statements, index, bindings: new Map(), lines: 0, tokens: 0 });
-    }
-  }
-
-  const matches: Group[] = [];
-  let prefixes = [starts];
-
-  for (let length = 0; prefixes.length > 0; length++) {
-    const nextPrefixes: BlockStart[][] = [];
-
-    for (const prefix of prefixes) {
-      const extensions = new Map<string, BlockStart[]>();
-
-      for (const start of prefix) {
-        const statement = start.statements[start.index + length];
-
-        if (statement === undefined) continue;
-        const previous = start.statements[start.index + length - 1];
-        start.lines += statement.lines - Number(length > 0 && previous.lastLine === statement.firstLine);
-        start.tokens += statement.tokens;
-        const fingerprint = canonicalFingerprint(statement.fingerprint, start.bindings);
-        addToGroup(extensions, fingerprint, start);
-      }
-
-      // Each extension shares the full prefix, including binding IDs from earlier statements.
-      for (const extension of extensions.values()) {
-        if (extension.length < options.minOccurrences) continue;
-        const spans: Group = [];
-
-        for (const start of extension) {
-          if (start.lines < options.minLines || start.tokens < options.minTokens) continue;
-          const first = start.statements[start.index];
-          const last = start.statements[start.index + length];
-          spans.push({ kind: "block", start: first.start, end: last.end });
-        }
-
-        const distinct = distinctOccurrences(spans, options.minOccurrences);
-
-        if (distinct.length > 0) matches.push(distinct);
-        nextPrefixes.push(extension);
-      }
-    }
-
-    prefixes = nextPrefixes;
-  }
-
-  return matches;
-}
-
-function withoutCoveredBlocks(functions: Group[], blocks: Group[]): Group[] {
-  const retained: Group[] = [...functions];
-
-  // A covering group spans at least as many characters, even across nested statement lists.
-  const bySize = blocks.map(group => ({
-    group, size: group.reduce((sum, span) => sum + span.end - span.start, 0),
-  })).sort((a, b) => b.size - a.size || sourceOrder(a.group[0], b.group[0]));
-
-  for (const { group } of bySize) {
-    const covered = retained.some(longer => longer.length >= group.length && coversGroup(longer, group));
-
-    if (!covered) retained.push(group);
-  }
-
-  return retained;
-}
-
-function coversGroup(longer: Group, shorter: Group): boolean {
-  let index = 0;
-
-  for (const outer of longer) {
-    const inner = shorter[index];
-
-    if (outer.start <= inner.start && inner.end <= outer.end) index++;
-
-    if (index === shorter.length) return true;
-  }
-
-  return false;
-}
-
-function findDuplicateLogic(
-  functions: FunctionCandidate[],
-  blocks: StatementCandidate[][],
-  options: DuplicateOptions,
-): Finding[] {
-  const wholeFunctions = matchingFunctions(functions, options.minOccurrences);
-
-  const groups = blocks.length > 0
-    ? withoutCoveredBlocks(wholeFunctions, matchingBlocks(blocks, options))
-    : wholeFunctions;
-
+function findDuplicateLogic(file: CandidateFile, options: DuplicateOptions): Finding[] {
   const findings: Finding[] = [];
 
-  for (const [first, ...rest] of groups) {
+  for (const [first, ...rest] of findDuplicateGroups([file], options, false)) {
     for (const repeated of rest) findings.push({ first, repeated });
   }
 
@@ -509,8 +336,8 @@ export const noDuplicateLogicRule = defineRule({
   createOnce(context) {
     let options: DuplicateOptions;
     let collector: ReturnType<typeof createCandidateCollector> | undefined;
-    const functions: FunctionCandidate[] = [];
-    const blocks: StatementCandidate[][] = [];
+    const functions: CandidateFile["functions"] = [];
+    const blocks: CandidateFile["blocks"] = [];
 
     function collectFunction(node: RuntimeFunction) {
       const candidate = collector?.functionCandidate(node);
@@ -518,10 +345,10 @@ export const noDuplicateLogicRule = defineRule({
       if (candidate !== undefined) functions.push(candidate);
     }
 
-    function collectStatements(node: ESTree.Program | ESTree.BlockStatement | ESTree.StaticBlock | ESTree.SwitchCase) {
-      if (!options.includeBlocks || collector === undefined) return;
-      const statements = node.type === "SwitchCase" ? node.consequent : node.body;
-      blocks.push(...collector.statementLists(node, statements));
+    function collectStatements(node: StatementOwner) {
+      if (collector !== undefined) {
+        blocks.push(...collector.statementLists(node));
+      }
     }
 
     return {
@@ -544,17 +371,17 @@ export const noDuplicateLogicRule = defineRule({
       "Program:exit"() {
         const source = context.sourceCode;
 
-        for (const finding of findDuplicateLogic(functions, blocks, options)) {
+        const file = { filename: context.filename, functions, blocks };
+        for (const finding of findDuplicateLogic(file, options)) {
           const { first, repeated } = finding;
-          const { start, end } = repeated;
-          const { line, column } = source.getLocFromIndex(first.start);
+          const { line, column, end } = repeated;
           const name = first.name === undefined ? "" : `'${first.name}' at `;
           context.report({
-            loc: { start: source.getLocFromIndex(start), end: source.getLocFromIndex(end) },
+            loc: { start: { line, column }, end: source.getLocFromIndex(end) },
             messageId: "duplicate",
             data: {
               subject: repeated.name === undefined ? repeated.kind : `function '${repeated.name}'`,
-              counterpart: `${name}${line}:${column + 1}`,
+              counterpart: `${name}${first.line}:${first.column + 1}`,
             },
           });
         }
