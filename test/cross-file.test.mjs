@@ -49,6 +49,7 @@ test("applies the size, occurrence, path and ignore filters", () => {
 
 test("runs the vendored scanner in a CommonJS consumer", () => {
   const scratch = mkdtempSync(join(tmpdir(), "duplicate-logic-consumer-"));
+
   try {
     writeFileSync(join(scratch, "package.json"), JSON.stringify({ type: "commonjs" }));
     symlinkSync(join(root, "node_modules"), join(scratch, "node_modules"), "junction");
@@ -56,9 +57,11 @@ test("runs the vendored scanner in a CommonJS consumer", () => {
 
     const install = spawnSync(process.execPath, [installer], { cwd: scratch, encoding: "utf8" });
     assert.equal(install.status, 0, install.stderr);
+
     const result = spawnSync(process.execPath, ["tools/duplicate-logic/lint-duplicates.mjs", "src"], {
       cwd: scratch, encoding: "utf8",
     });
+
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /src\/first\.ts:3:1  unwrapParenthesizedExpression/);
     assert.match(result.stdout, /src\/second\.ts:3:1  unwrapParentheses/);
@@ -69,6 +72,7 @@ test("runs the vendored scanner in a CommonJS consumer", () => {
 
 test("propagates parse errors and discards partial findings", () => {
   const scratch = mkdtempSync(join(tmpdir(), "duplicate-logic-test-"));
+
   try {
     const invalid = join(scratch, "invalid.ts");
     writeFileSync(invalid, "function {");
