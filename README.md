@@ -1,1 +1,41 @@
-# no-duplicate-logic
+# Oxlint duplicate logic
+
+Find matching JavaScript and TypeScript function implementations across files. Consistent renames of parameters and local bindings are supported. The command uses your installed Oxlint for parsing and prints groups with their source locations.
+
+## Install and run
+
+Once the skill is on the repository's default branch, install it with `npx skills add cmgriffing/no-duplicate-logic --skill duplicate-logic`. From a local checkout, run the skill's installer directly from your project root.
+
+~~~sh
+node /path/to/this-repo/skills/duplicate-logic/scripts/install.mjs
+node tools/duplicate-logic/lint-duplicates.mjs src
+~~~
+
+Use Node 22.18+ on the Node 22 release line, or Node 24+. Install a matching pair of `oxlint` and `@oxlint/plugins`. This starter is tested against version 1.78.0 of both packages.
+
+~~~sh
+node tools/duplicate-logic/lint-duplicates.mjs --help
+node tools/duplicate-logic/lint-duplicates.mjs --min-occurrences 3 --ignore-pattern '**/*.test.ts' src
+~~~
+
+The scanner runs Oxlint once with a dedicated config, then groups matching functions from at least two files. The dedicated config isolates the scan from project Oxlint rules and config-defined ignore patterns. Inline lint suppressions apply to ordinary Oxlint diagnostics. Pass paths and `--ignore-pattern` to choose what the scanner includes.
+
+Findings are advisory by default. Use `--deny-warnings` to fail CI when a group is found. The defaults require five token-bearing body lines, 20 body tokens, and two occurrences.
+
+Review matches before refactoring. Functions that refer to imports or globals with the same name may behave differently if those names resolve to different values.
+
+The vendored `index.ts` also exposes `duplicate-logic/no-duplicate-logic` as an optional Oxlint plugin rule for same-file diagnostics. Set `includeBlocks` on that rule to compare sequences of statements within a file.
+
+## Develop
+
+~~~sh
+pnpm install
+pnpm check
+pnpm lint:duplicates test/fixtures
+~~~
+
+## Provenance
+
+The same-file rule and its tests were adapted from `anti-slop` commit `a216219cbc7e3ae26081843b4e97cd8f1320e5ae` on `kepler/detect-duplicate-logic`. The unwrap fixtures come from `no-chained-type-assertions.ts` and `no-conditional-empty-object-spread.ts` at that revision. [Upstream repository](https://github.com/dmmulroy/anti-slop)
+
+The skill's `assets/` directory contains the portable source and Dillon Mulroy's original MIT license notice. The installer copies both into the consumer project.
