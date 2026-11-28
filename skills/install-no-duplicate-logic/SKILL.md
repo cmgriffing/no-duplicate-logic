@@ -32,4 +32,4 @@ description: Install and configure duplicate-logic checks for JavaScript and Typ
    }
    ```
 
-6. Run the package script for cross-file matching and the project's regular Oxlint command for same-file diagnostics. If the project lacks a lint script, run the installed Oxlint against the source paths. Report configuration errors and duplicate findings. Pass `--ignore-pattern` to scope the cross-file scan and `--deny-warnings` when cross-file findings should fail the command.
+6. Run the package script for cross-file matching and the project's regular Oxlint command for same-file diagnostics. If the project lacks a lint script, run the installed Oxlint against the source paths. Report configuration errors and duplicate findings. On Oxlint 1.94 or newer, the scanner shares all options from the enabled top-level rule, including `includeBlocks`. Use `--include-blocks` or `--no-include-blocks` and the CLI threshold flags for per-run overrides or when using older Oxlint versions. Pass `--ignore-pattern` to scope the cross-file scan and `--deny-warnings` when cross-file findings should fail the command.
