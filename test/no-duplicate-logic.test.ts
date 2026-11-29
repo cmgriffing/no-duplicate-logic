@@ -38,6 +38,55 @@ function second(value) {
   return finish(current);
 }`;
 
+const twoCalls = `function first(job) {
+  prepare(job);
+  save(job);
+}
+function second(item) {
+  prepare(item);
+  save(item);
+}`;
+const twoCallsWithComments = twoCalls.replaceAll("\n  save(", "\n\n  // Persist the prepared item.\n  save(");
+const twoCallSize = { minLines: 2, minTokens: 10 };
+const boundedBlock = twoCalls.replace("save(item);", "save(item);\n  return item;");
+const boundedBlockOptions = { ...twoCallSize, includeBlocks: true };
+
+const propertyBlock = `function first(job, spare) {
+  prepare(job);
+  save(job.id);
+  return 1;
+}
+function second(entry, spare) {
+  prepare(entry);
+  save(entry.id);
+  return 2;
+}`;
+const propertyBlockOptions = { minLines: 2, minTokens: 12, includeBlocks: true };
+
+const switchBlocks = `function first(job) {
+  switch (job.kind) {
+    case "ready":
+      prepare(job);
+      save(job.id);
+      break;
+  }
+}
+function second(entry) {
+  switch (entry.state) {
+    case "queued":
+      prepare(entry);
+      save(entry.id);
+      return 1;
+  }
+}`;
+
+const overlapping = `function flushAll() {
+  repeat();
+  repeat();
+  repeat();
+}`;
+const overlapOptions = [{ minLines: 1, minTokens: 8, includeBlocks: true }];
+
 tester.run("duplicate-logic/no-duplicate-logic", noDuplicateLogicRule, {
   valid: [
     { code: boundary, options: [{ minLines: 6 }] },
@@ -47,6 +96,21 @@ tester.run("duplicate-logic/no-duplicate-logic", noDuplicateLogicRule, {
       name: "blank lines and comments do not contribute to size",
       code: boundary.replaceAll("  a++;", "\n  // Comment\n  a++;").replaceAll("  b++;", "\n  // Comment\n  b++;"),
       options: [{ minLines: 6 }],
+    },
+    {
+      name: "comments, blank lines and outer braces cannot satisfy a third function body line",
+      code: twoCallsWithComments,
+      options: [{ ...twoCallSize, minLines: 3 }],
+    },
+    {
+      name: "comments and outer braces cannot supply an eleventh function body token",
+      code: twoCallsWithComments,
+      options: [{ ...twoCallSize, minTokens: 11 }],
+    },
+    {
+      name: "each function body must have two token-bearing lines",
+      code: twoCalls.replace("prepare(item);\n  save(item);", "prepare(item); save(item);"),
+      options: [twoCallSize],
     },
     {
       name: "distinct binding references",
@@ -73,16 +137,41 @@ tester.run("duplicate-logic/no-duplicate-logic", noDuplicateLogicRule, {
       code: "const a = () => 1e999; const b = () => null;",
       options: short,
     },
-    { name: "whole-function mode", code: partial },
+    { name: "whole-function mode", code: partial, options: [{ ...blocks[0], includeBlocks: false }] },
+    {
+      name: "the renamed property sequence requires block matching",
+      code: propertyBlock,
+      options: [{ ...propertyBlockOptions, includeBlocks: false }],
+    },
+    {
+      name: "block comparisons preserve the property name",
+      code: propertyBlock.replace("save(entry.id);", "save(entry.ownerId);"),
+      options: [propertyBlockOptions],
+    },
     {
       name: "block comparisons preserve references across statements",
-      code: "function a(x, y) { one(x); two(x); } function b(u, v) { one(u); two(v); }",
-      options: [{ minLines: 1, minTokens: 10, includeBlocks: true }],
+      code: propertyBlock.replace("save(entry.id);", "save(spare.id);"),
+      options: [propertyBlockOptions],
+    },
+    {
+      name: "fallthrough does not join statements from separate switch cases",
+      code: switchBlocks.replace("      save(entry.id);", '    case "persist":\n      save(entry.id);'),
+      options: [propertyBlockOptions],
+    },
+    {
+      name: "each block occurrence must have two token-bearing lines",
+      code: boundedBlock.replace("prepare(item);\n  save(item);", "prepare(item); save(item);"),
+      options: [boundedBlockOptions],
+    },
+    {
+      name: "a ten-token block does not meet the eleven-token floor",
+      code: boundedBlock,
+      options: [{ ...boundedBlockOptions, minTokens: 11 }],
     },
     {
       name: "overlapping blocks do not reach the occurrence threshold",
-      code: "function f() { repeat(); repeat(); repeat(); }",
-      options: [{ minLines: 1, minTokens: 8, includeBlocks: true }],
+      code: overlapping,
+      options: overlapOptions,
     },
   ],
   invalid: [
@@ -90,6 +179,18 @@ tester.run("duplicate-logic/no-duplicate-logic", noDuplicateLogicRule, {
       name: "inclusive size and repeat thresholds",
       code: boundary,
       errors: [{ message: "Duplicate logic in function 'second' matches 'first' at 1:1.", line: 8, column: 0 }],
+    },
+    {
+      name: "function bodies qualify at exactly two lines and ten tokens",
+      code: twoCalls,
+      options: [twoCallSize],
+      errors: [{ message: "Duplicate logic in function 'second' matches 'first' at 1:1.", line: 5, column: 0 }],
+    },
+    {
+      name: "comments and blank lines preserve a function match at the thresholds",
+      code: twoCallsWithComments,
+      options: [twoCallSize],
+      errors: [{ message: "Duplicate logic in function 'second' matches 'first' at 1:1.", line: 7, column: 0 }],
     },
     {
       name: "three occurrences include the first match",
@@ -139,6 +240,43 @@ function second(y: SomeType) {
       code: partial,
       options: blocks,
       errors: [{ message: "Duplicate logic in block matches 3:3.", line: 10, column: 2 }],
+    },
+    {
+      name: "a block matches when the receiver is consistently renamed",
+      code: propertyBlock,
+      options: [propertyBlockOptions],
+      errors: [{ message: "Duplicate logic in block matches 2:3.", line: 7, column: 2 }],
+    },
+    {
+      name: "blocks match within different switch cases",
+      code: switchBlocks,
+      options: [propertyBlockOptions],
+      errors: [{ message: "Duplicate logic in block matches 4:7.", line: 12, column: 6 }],
+    },
+    {
+      name: "a class static block matches top-level statements",
+      code: `prepare(job);
+save(job);
+class Worker {
+  static {
+    prepare(job);
+    save(job);
+  }
+}`,
+      options: [boundedBlockOptions],
+      errors: [{ message: "Duplicate logic in block matches 1:1.", line: 5, column: 4 }],
+    },
+    {
+      name: "blocks qualify at exactly two lines and ten tokens",
+      code: boundedBlock,
+      options: [boundedBlockOptions],
+      errors: [{ message: "Duplicate logic in block matches 2:3.", line: 6, column: 2 }],
+    },
+    {
+      name: "a fourth statement allows two disjoint copies of a two-statement block",
+      code: overlapping.replace("\n}", "\n  repeat();\n}"),
+      options: overlapOptions,
+      errors: [{ message: "Duplicate logic in block matches 2:3.", line: 4, column: 2 }],
     },
     {
       name: "a shorter sequence has an additional occurrence",
